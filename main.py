@@ -1,14 +1,18 @@
 import os
+from pathlib import Path
+
 from pydub import AudioSegment
 import subprocess
 from mutagen.mp4 import MP4, MP4Cover
+from loguru import logger
+
 
 def create_audiobook_with_metadata(
-    input_folder,
-    output_file,
-    cover_image=None,
-    metadata=None,
-    chapter_titles=None
+        input_folder,
+        output_file,
+        cover_image=None,
+        metadata=None,
+        chapter_titles=None
 ):
     """
     Создаёт аудиокнигу в формате M4B с обложкой, метаданными и главами.
@@ -54,17 +58,19 @@ def create_audiobook_with_metadata(
         chapters = []
         start_time = 0
         for i, mp3 in enumerate(mp3_files, 1):
+            logger.info(Path(mp3).stem)
             try:
                 audio = AudioSegment.from_mp3(mp3)
                 duration = int(audio.duration_seconds * 1000)  # в миллисекундах
                 chapters.append({
                     "start": start_time,
                     "end": start_time + duration,
-                    "title": f"Chapter {i}" if chapter_titles is None else chapter_titles[i-1]
+                    # "title": f"Chapter {i}" if chapter_titles is None else chapter_titles[i - 1]
+                    "title": f"{Path(mp3).stem}" if chapter_titles is None else chapter_titles[i - 1]
                 })
                 start_time += duration
             except Exception as e:
-                print(f"Ошибка при обработке файла {mp3}: {str(e)}")
+                logger.warning(f"Ошибка при обработке файла {mp3}: {str(e)}")
                 continue
 
         # Генерируем файл метаданных глав
@@ -101,8 +107,8 @@ def create_audiobook_with_metadata(
         # Выполняем команду FFmpeg
         result = subprocess.run(ffmpeg_cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            print("Ошибка FFmpeg:")
-            print(result.stderr)
+            logger.error("Ошибка FFmpeg:")
+            logger.warning(result.stderr)
             raise subprocess.CalledProcessError(result.returncode, ffmpeg_cmd)
 
         # Добавляем метаданные через mutagen
@@ -120,10 +126,10 @@ def create_audiobook_with_metadata(
                         audio["covr"] = [MP4Cover(f.read(), imageformat=MP4Cover.FORMAT_JPEG)]
                 audio.save()
             except Exception as e:
-                print(f"Ошибка при добавлении метаданных: {str(e)}")
+                logger.error(f"Ошибка при добавлении метаданных: {str(e)}")
 
     except Exception as e:
-        print(f"Критическая ошибка: {str(e)}")
+        logger.error(f"Критическая ошибка: {str(e)}")
         raise
     finally:
         # Удаляем временные файлы
@@ -134,16 +140,22 @@ def create_audiobook_with_metadata(
             except:
                 pass
 
+
 # Пример использования
 if __name__ == "__main__":
+    audiobook_name = "English with The Hobbit_2"
+    input_folder = "/Users/evgeniy/Music/YouTube/English with The Hobbit"
+    output_file = f"{input_folder}/Audiobook/{audiobook_name}"
+
+
     create_audiobook_with_metadata(
-        input_folder="/Users/evgeniy/Music/YouTube/English with The Hobbit",
-        output_file="/Users/evgeniy/Music/YouTube/English with The Hobbit/Audiobook/English with The Hobbit.m4b",
+        input_folder=input_folder,
+        output_file=output_file,
         cover_image="/Users/evgeniy/Pictures/Screenshot 2025-08-16 at 19.15.17.jpg",
         metadata={
-            "title": "English with The Hobbit",
+            "title": audiobook_name,
             "artist": "Alex",
-            "album": "Audiobook",
+            # "album": "Audiobook",
             "year": "2025",
             "genre": "Education"
         },
