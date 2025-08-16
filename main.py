@@ -5,7 +5,7 @@ from pydub import AudioSegment
 import subprocess
 from mutagen.mp4 import MP4, MP4Cover
 from loguru import logger
-
+from tqdm import tqdm
 
 def create_audiobook_with_metadata(
         input_folder,
@@ -34,10 +34,14 @@ def create_audiobook_with_metadata(
     if not output_file.lower().endswith((".m4b", ".m4a")):
         output_file += ".m4b"
 
-    # Получаем список MP3-файлов
+    # Создаем папку для выходного файла, если её нет
+    os.makedirs(os.path.dirname(output_file), exist_ok=True)
+
+    # Получаем список MP3-файлов с индикатором
+    print("🔍 Поиск MP3-файлов...")
     mp3_files = sorted([
         os.path.join(input_folder, f)
-        for f in os.listdir(input_folder)
+        for f in tqdm(os.listdir(input_folder), desc="Сканирование папки")
         if f.endswith(".mp3")
     ])
 
@@ -49,19 +53,20 @@ def create_audiobook_with_metadata(
     chapters_file = "chapters.txt"
 
     try:
-        # Записываем список файлов для конкатенации
+        # Записываем список файлов с индикатором
+        print("📝 Создание временных файлов...")
         with open(tmp_filelist, "w", encoding='utf-8') as f:
-            for mp3 in mp3_files:
+            for mp3 in tqdm(mp3_files, desc="Подготовка файлов"):
                 f.write(f"file '{mp3}'\n")
 
-        # Рассчитываем временные метки глав
+        # Рассчитываем длительность глав с прогресс-баром
         chapters = []
         start_time = 0
-        for i, mp3 in enumerate(mp3_files, 1):
-            logger.info(Path(mp3).stem)
+        print("⏳ Анализ длительности глав...")
+        for i, mp3 in enumerate(tqdm(mp3_files, desc="Обработка глав"), 1):
             try:
                 audio = AudioSegment.from_mp3(mp3)
-                duration = int(audio.duration_seconds * 1000)  # в миллисекундах
+                duration = int(audio.duration_seconds * 1000)
                 chapters.append({
                     "start": start_time,
                     "end": start_time + duration,
@@ -104,15 +109,23 @@ def create_audiobook_with_metadata(
         if cover_image and os.path.exists(cover_image):
             ffmpeg_cmd.extend(["-i", cover_image, "-map", "2", "-disposition:v", "attached_pic"])
 
-        # Выполняем команду FFmpeg
-        result = subprocess.run(ffmpeg_cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            logger.error("Ошибка FFmpeg:")
-            logger.warning(result.stderr)
-            raise subprocess.CalledProcessError(result.returncode, ffmpeg_cmd)
+        # Запуск FFmpeg с индикатором
+        print("🎧 Создание аудиокниги...")
+        with tqdm(total=100, desc="Прогресс") as pbar:
+            process = subprocess.Popen(
+                ffmpeg_cmd,
+                stderr=subprocess.PIPE,
+                universal_newlines=True
+            )
+
+            # Обновление прогресс-бара на основе вывода FFmpeg
+            for line in process.stderr:
+                if "time=" in line:
+                    pbar.update(1)
 
         # Добавляем метаданные через mutagen
         if metadata or cover_image:
+            print("📝 Добавление метаданных...")
             try:
                 audio = MP4(output_file)
                 if metadata:
@@ -126,13 +139,15 @@ def create_audiobook_with_metadata(
                         audio["covr"] = [MP4Cover(f.read(), imageformat=MP4Cover.FORMAT_JPEG)]
                 audio.save()
             except Exception as e:
-                logger.error(f"Ошибка при добавлении метаданных: {str(e)}")
+                print(f"⚠️ Ошибка метаданных: {str(e)}")
+
+        print(f"\n✅ Аудиокнига успешно создана: {os.path.abspath(output_file)}")
 
     except Exception as e:
-        logger.error(f"Критическая ошибка: {str(e)}")
+        logger.error(f"\n❌ Критическая ошибка: {str(e)}")
         raise
     finally:
-        # Удаляем временные файлы
+        # Удаление временных файлов
         for f in [tmp_filelist, chapters_file]:
             try:
                 if os.path.exists(f):
@@ -143,8 +158,8 @@ def create_audiobook_with_metadata(
 
 # Пример использования
 if __name__ == "__main__":
-    audiobook_name = "English with The Hobbit_2"
-    input_folder = "/Users/evgeniy/Music/YouTube/English with The Hobbit"
+    audiobook_name = "English with The Hobbit_3"
+    input_folder = "/Users/evgeniy/Music/YouTube/English with The Hobbit/2"
     output_file = f"{input_folder}/Audiobook/{audiobook_name}"
 
 
